@@ -8,7 +8,8 @@ import java.io.UnsupportedEncodingException;
 
 public class MusicPlayer implements Runnable {
     File file;
-    Thread thread;
+    volatile Thread thread;
+    volatile boolean running = false;
     boolean loopStart;      //是否循环播放
     /**图片路径*/
     String path = System.getProperty("user.dir") + File.separator + "src" + File.separator + "resource" + File.separator;
@@ -42,8 +43,8 @@ public class MusicPlayer implements Runnable {
 
                 int byteCount = 0;      //记录音频输入流读出的字节数
 
-                //如果还有读取的数值
-                while (byteCount != -1) {
+                //如果还有读取的数值且线程未被中断
+                while (running && !Thread.currentThread().isInterrupted() && byteCount != -1) {
                     byteCount = audioInputStream.read(auBuffer, 0, auBuffer.length);      //从音频数据流中读出128K的数据
 
                     //如果读出有效数据
@@ -58,19 +59,39 @@ public class MusicPlayer implements Runnable {
             } catch (LineUnavailableException e) {
                 e.printStackTrace();
             } finally {
-                auline.drain();     //清空数据行
-                auline.close();     //关闭数据行
+                if (auline != null) {
+                    auline.drain();     //清空数据行
+                    auline.close();     //关闭数据行
+                }
+                if (audioInputStream != null) {
+                    try {
+                        audioInputStream.close();
+                    } catch (IOException e) {
+                        e.printStackTrace();
+                    }
+                }
             }
-        } while (loopStart);      //是否循环播放
+        } while (running && !Thread.currentThread().isInterrupted() && loopStart);      //是否循环播放
     }
 
     //播放线程
     public void play() {
+        stop();
+        running = true;
         thread = new Thread(this);
         thread.start();
     }
 
     public void stop() {
-        thread.stop();
+        running = false;
+        if (thread != null && thread.isAlive()) {
+            thread.interrupt();
+            try {
+                thread.join(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            thread = null;
+        }
     }
 }
